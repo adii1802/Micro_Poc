@@ -1,0 +1,24 @@
+{
+  "name": "systemaops-workflow-watchdog",
+  "version": "1.0.0",
+  "description": "Micro-POC real-time workflow monitoring dashboard for SystemaOps.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "simulate:error": "node simulate_error.js",
+    "simulate:recover": "node simulate_error.js client-n8n-001 healthy"
+  },
+  "keywords": [
+    "express",
+    "socket.io",
+    "monitoring",
+    "webhook",
+    "poc"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.19.2",
+    "socket.io": "^4.7.5"
+  }
+}

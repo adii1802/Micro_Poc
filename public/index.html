@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SystemaOps Workflow Watchdog</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1020;
+      --panel: #12192d;
+      --panel-soft: #17223a;
+      --text: #edf2ff;
+      --muted: #93a4c7;
+      --line: rgba(255, 255, 255, 0.1);
+      --healthy: #30d158;
+      --warning: #ffd60a;
+      --critical: #ff453a;
+      --critical-bg: #3a1114;
+      --critical-line: rgba(255, 69, 58, 0.65);
+      --shadow: 0 22px 60px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at top left, rgba(48, 209, 88, 0.12), transparent 32rem),
+        linear-gradient(135deg, #0b1020 0%, #111827 55%, #101424 100%);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    .shell {
+      width: min(1180px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 28px 0 40px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 24px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .logo {
+      display: grid;
+      width: 44px;
+      height: 44px;
+      place-items: center;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: linear-gradient(145deg, #1d2842, #11182b);
+      box-shadow: var(--shadow);
+      font-weight: 800;
+      letter-spacing: 0;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(1.5rem, 3vw, 2.35rem);
+      letter-spacing: 0;
+    }
+
+    .subtitle {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.96rem;
+    }
+
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      min-height: 38px;
+      padding: 0 13px;
+      border: 1px solid rgba(48, 209, 88, 0.45);
+      border-radius: 999px;
+      background: rgba(48, 209, 88, 0.09);
+      color: #baf7ca;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .live-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--healthy);
+      box-shadow: 0 0 0 7px rgba(48, 209, 88, 0.13);
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .metric {
+      min-height: 92px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(18, 25, 45, 0.72);
+      padding: 16px;
+    }
+
+    .metric span {
+      color: var(--muted);
+      font-size: 0.84rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .metric strong {
+      display: block;
+      margin-top: 7px;
+      font-size: 2rem;
+      line-height: 1;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .card {
+      position: relative;
+      min-height: 220px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: linear-gradient(180deg, rgba(23, 34, 58, 0.96), rgba(14, 20, 36, 0.96));
+      box-shadow: var(--shadow);
+      padding: 18px;
+      transition: transform 180ms ease, border-color 180ms ease, background 180ms ease;
+    }
+
+    .card:hover {
+      transform: translateY(-2px);
+    }
+
+    .card.critical {
+      border-color: var(--critical-line);
+      background:
+        linear-gradient(180deg, rgba(92, 20, 24, 0.96), rgba(58, 17, 20, 0.98));
+      animation: criticalPulse 900ms ease-in-out infinite;
+    }
+
+    .card.warning {
+      border-color: rgba(255, 214, 10, 0.45);
+    }
+
+    @keyframes criticalPulse {
+      0%, 100% {
+        box-shadow: 0 0 0 0 rgba(255, 69, 58, 0.35), var(--shadow);
+      }
+      50% {
+        box-shadow: 0 0 0 9px rgba(255, 69, 58, 0.08), 0 28px 70px rgba(255, 69, 58, 0.24);
+      }
+    }
+
+    .card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .client-name {
+      margin: 0;
+      font-size: 1.1rem;
+      letter-spacing: 0;
+    }
+
+    .workflow {
+      margin: 6px 0 0;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    .badge {
+      flex: 0 0 auto;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 7px 10px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-transform: uppercase;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 12px 0;
+    }
+
+    .status-light {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--healthy);
+    }
+
+    .status-text {
+      font-size: 1.42rem;
+      font-weight: 850;
+      text-transform: uppercase;
+    }
+
+    .card.warning .status-light {
+      background: var(--warning);
+      box-shadow: 0 0 22px rgba(255, 214, 10, 0.5);
+    }
+
+    .card.critical .status-light {
+      background: var(--critical);
+      box-shadow: 0 0 28px rgba(255, 69, 58, 0.8);
+    }
+
+    .message {
+      min-height: 44px;
+      margin: 10px 0 18px;
+      color: #cfdbf6;
+      line-height: 1.45;
+    }
+
+    .timestamp {
+      position: absolute;
+      right: 18px;
+      bottom: 16px;
+      left: 18px;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .flash {
+      animation: flashIn 650ms ease;
+    }
+
+    @keyframes flashIn {
+      0% {
+        transform: scale(0.98);
+        filter: brightness(1.7);
+      }
+      100% {
+        transform: scale(1);
+        filter: brightness(1);
+      }
+    }
+
+    @media (max-width: 880px) {
+      .topbar {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .metrics,
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">SO</div>
+        <div>
+          <h1>SystemaOps Workflow Watchdog</h1>
+          <p class="subtitle">Real-time client automation monitoring for N8N, Odoo, and AI deployments.</p>
+        </div>
+      </div>
+      <div class="live-pill">
+        <span class="live-dot"></span>
+        Live Socket.IO Feed
+      </div>
+    </header>
+
+    <section class="metrics" aria-label="System summary">
+      <div class="metric">
+        <span>Monitored Clients</span>
+        <strong id="totalCount">0</strong>
+      </div>
+      <div class="metric">
+        <span>Healthy</span>
+        <strong id="healthyCount">0</strong>
+      </div>
+      <div class="metric">
+        <span>Critical</span>
+        <strong id="criticalCount">0</strong>
+      </div>
+    </section>
+
+    <section id="clientGrid" class="grid" aria-live="polite"></section>
+  </main>
+
+  <script>
+    const socket = io();
+    const grid = document.querySelector("#clientGrid");
+    const totalCount = document.querySelector("#totalCount");
+    const healthyCount = document.querySelector("#healthyCount");
+    const criticalCount = document.querySelector("#criticalCount");
+
+    let clients = [];
+
+    function formatTime(value) {
+      return new Intl.DateTimeFormat(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }).format(new Date(value));
+    }
+
+    function renderClients() {
+      grid.innerHTML = clients.map((client) => `
+        <article class="card ${client.status}" id="${client.id}">
+          <div class="card-head">
+            <div>
+              <h2 class="client-name">${client.name}</h2>
+              <p class="workflow">${client.workflow}</p>
+            </div>
+            <span class="badge">${client.system}</span>
+          </div>
+
+          <div class="status-row">
+            <span class="status-light"></span>
+            <span class="status-text">${client.status}</span>
+          </div>
+
+          <p class="message">${client.lastMessage}</p>
+          <div class="timestamp">Last event: ${formatTime(client.lastUpdated)}</div>
+        </article>
+      `).join("");
+
+      totalCount.textContent = clients.length;
+      healthyCount.textContent = clients.filter((client) => client.status === "healthy").length;
+      criticalCount.textContent = clients.filter((client) => client.status === "critical").length;
+    }
+
+    socket.on("clients:update", (nextClients) => {
+      clients = nextClients;
+      renderClients();
+    });
+
+    socket.on("client:alert", (updatedClient) => {
+      clients = clients.map((client) => (
+        client.id === updatedClient.id ? updatedClient : client
+      ));
+      renderClients();
+
+      const card = document.getElementById(updatedClient.id);
+      if (card) {
+        card.classList.remove("flash");
+        void card.offsetWidth;
+        card.classList.add("flash");
+      }
+    });
+  </script>
+</body>
+</html>
